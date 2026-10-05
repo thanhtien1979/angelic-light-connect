@@ -356,7 +356,13 @@ export const useAngelChat = () => {
 
       if (!response.ok) {
         const errorData = await response.json().catch(() => ({}));
-        throw new Error(errorData.error || "Failed to connect to Angel AI");
+        if (response.status === 402) {
+          throw new Error("Angel AI tạm thời nghỉ ngơi vì hết lượt sử dụng AI. Vui lòng quay lại sau 🙏");
+        }
+        if (response.status === 429) {
+          throw new Error("Angel AI đang bận, vui lòng thử lại sau ít phút 🙏");
+        }
+        throw new Error(errorData.error || "Không thể kết nối với Angel AI");
       }
 
       if (!response.body) throw new Error("No response body");
