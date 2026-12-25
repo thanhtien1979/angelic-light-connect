@@ -1,0 +1,1 @@
+ALTER POLICY "Users can view own web3 claims" ON public.web3_claims USING ((select auth.uid()) = user_id);

@@ -1,0 +1,20 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1798173002533,
+      "tag": "0000_web3_claims_real_onchain",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798173015088,
+      "tag": "0001_web3_claims_policy_initplan",
+      "breakpoints": true
+    }
+  ]
+}

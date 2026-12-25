@@ -2633,6 +2633,70 @@ export type Database = {
         }
         Relationships: []
       }
+      web3_claims: {
+        Row: {
+          amount: number
+          block_number: number | null
+          chain_id: number
+          confirmed_at: string | null
+          created_at: string
+          failure_reason: string | null
+          from_address: string | null
+          id: string
+          network: string
+          refunded_at: string | null
+          status: string
+          submitted_at: string | null
+          to_address: string
+          token_address: string
+          tx_hash: string | null
+          tx_nonce: number | null
+          updated_at: string
+          user_id: string
+        }
+        ComputedFields: never
+        Insert: {
+          amount: number
+          block_number?: number | null
+          chain_id: number
+          confirmed_at?: string | null
+          created_at?: string
+          failure_reason?: string | null
+          from_address?: string | null
+          id?: string
+          network: string
+          refunded_at?: string | null
+          status?: string
+          submitted_at?: string | null
+          to_address: string
+          token_address: string
+          tx_hash?: string | null
+          tx_nonce?: number | null
+          updated_at?: string
+          user_id: string
+        }
+        Update: {
+          amount?: number
+          block_number?: number | null
+          chain_id?: number
+          confirmed_at?: string | null
+          created_at?: string
+          failure_reason?: string | null
+          from_address?: string | null
+          id?: string
+          network?: string
+          refunded_at?: string | null
+          status?: string
+          submitted_at?: string | null
+          to_address?: string
+          token_address?: string
+          tx_hash?: string | null
+          tx_nonce?: number | null
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       admin_event_aggregates: {
@@ -2973,6 +3037,38 @@ export type Database = {
         }[]
       }
       soft_delete_message: { Args: { p_message_id: string }; Returns: boolean }
+      web3_claim_confirm: {
+        Args: { p_block_number: number; p_claim_id: string }
+        Returns: boolean
+      }
+      web3_claim_flag_review: {
+        Args: { p_claim_id: string; p_reason: string }
+        Returns: boolean
+      }
+      web3_claim_mark_submitted: {
+        Args: {
+          p_claim_id: string
+          p_from_address: string
+          p_nonce: number
+          p_tx_hash: string
+        }
+        Returns: boolean
+      }
+      web3_claim_refund: {
+        Args: { p_claim_id: string; p_reason: string }
+        Returns: boolean
+      }
+      web3_claim_reserve: {
+        Args: {
+          p_amount: number
+          p_chain_id: number
+          p_network: string
+          p_to_address: string
+          p_token_address: string
+          p_user_id: string
+        }
+        Returns: Json
+      }
     }
     Enums: {
       app_role: "admin" | "moderator" | "user"

@@ -14,10 +14,12 @@ import { useWallet } from "@/hooks/useWallet";
 import { useWeb3Rewards } from "@/hooks/useWeb3Rewards";
 import AuthModal from "@/components/AuthModal";
 
-const NETWORK_EXPLORERS: Record<string, { name: string; explorer: string }> = {
-  bsc: { name: "BNB Chain", explorer: "https://bscscan.com/tx/" },
-  ethereum: { name: "Ethereum", explorer: "https://etherscan.io/tx/" },
-  polygon: { name: "Polygon", explorer: "https://polygonscan.com/tx/" },
+const STATUS_LABELS: Record<string, { label: string; className: string }> = {
+  reserved: { label: "Đang gửi", className: "" },
+  submitted: { label: "Chờ xác nhận", className: "bg-amber-500/15 text-amber-600 border-amber-500/30" },
+  confirmed: { label: "Đã xác nhận", className: "bg-emerald-500/20 text-emerald-500 border-emerald-500/30" },
+  refunded: { label: "Đã hoàn lại", className: "bg-destructive/10 text-destructive border-destructive/30" },
+  needs_review: { label: "Đang kiểm tra", className: "" },
 };
 
 const Web3Rewards = () => {
@@ -32,6 +34,7 @@ const Web3Rewards = () => {
   } = useWallet();
 
   const {
+    config,
     claimHistory,
     isLoadingHistory,
     isClaiming,
@@ -92,7 +95,7 @@ const Web3Rewards = () => {
                   <p className="text-2xl font-bold text-foreground">
                     {claimableBalance.toLocaleString("vi-VN")}
                   </p>
-                  <p className="text-xs text-muted-foreground mt-1">Có thể claim on-chain</p>
+                  <p className="text-xs text-muted-foreground mt-1">Có thể nhận về ví</p>
                 </CardContent>
               </Card>
 
@@ -151,7 +154,7 @@ const Web3Rewards = () => {
                 <ArrowDownToLine className="w-10 h-10 text-primary mx-auto mb-3" />
                 <h3 className="text-lg font-serif font-semibold mb-2">Claim to Wallet</h3>
                 <p className="text-sm text-muted-foreground mb-4">
-                  Chuyển CAMLY từ off-chain sang ví blockchain
+                  Chuyển CAMLY từ số dư trong ứng dụng về ví blockchain
                 </p>
                 <Button
                   size="lg"
@@ -175,9 +178,13 @@ const Web3Rewards = () => {
               <Shield className="w-5 h-5 text-muted-foreground mt-0.5 flex-shrink-0" />
               <div className="text-xs text-muted-foreground space-y-1">
                 <p className="font-medium text-foreground">Bảo mật & Lưu ý</p>
-                <p>• Hiện tại sử dụng simulated blockchain. Token CAMLY sẽ được phân phối thực khi smart contract được triển khai.</p>
-                <p>• Tối đa {MAX_CLAIMS_PER_DAY} lần claim/ngày, cooldown 60 giây giữa mỗi lần.</p>
-                <p>• Mọi giao dịch được ghi nhận bất biến trong reward ledger.</p>
+                {config.configured ? (
+                  <p>• CAMLY được chuyển bằng giao dịch thật trên {config.network_name}. Giao dịch chỉ được tính là thành công sau khi blockchain xác nhận.</p>
+                ) : (
+                  <p>• Tính năng nhận thưởng về ví chưa được kích hoạt nên chưa có giao dịch nào được gửi.</p>
+                )}
+                <p>• Nếu giao dịch thất bại trên blockchain, CAMLY được hoàn lại vào số dư.</p>
+                <p>• Tối đa {MAX_CLAIMS_PER_DAY} lần/ngày, cách nhau {config.cooldown_seconds} giây. Giao dịch đã xác nhận không thể hoàn tác.</p>
               </div>
             </div>
 
@@ -204,7 +211,7 @@ const Web3Rewards = () => {
                 ) : (
                   <div className="space-y-3">
                     {claimHistory.map((tx) => {
-                      const net = tx.network ? NETWORK_EXPLORERS[tx.network] : null;
+                      const st = STATUS_LABELS[tx.status] ?? { label: tx.status, className: "" };
                       return (
                         <div
                           key={tx.id}
@@ -215,23 +222,21 @@ const Web3Rewards = () => {
                               {tx.amount.toLocaleString("vi-VN")} CAMLY
                             </p>
                             <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                              {net && <span>{net.name}</span>}
+                              <span>{tx.network_name}</span>
                               <span>•</span>
-                              <span>{new Date(tx.created_at).toLocaleDateString("vi-VN")}</span>
+                              <span>{new Date(tx.created_at).toLocaleString("vi-VN")}</span>
                             </div>
                           </div>
                           <div className="flex items-center gap-2">
-                            <Badge
-                              variant={tx.status === "completed" ? "default" : "secondary"}
-                              className={tx.status === "completed" ? "bg-emerald-500/20 text-emerald-500 border-emerald-500/30" : ""}
-                            >
-                              {tx.status === "completed" ? "Thành công" : tx.status}
+                            <Badge variant="secondary" className={st.className}>
+                              {st.label}
                             </Badge>
-                            {tx.transaction_hash && net && (
+                            {tx.explorer_url && (
                               <a
-                                href={`${net.explorer}${tx.transaction_hash}`}
+                                href={tx.explorer_url}
                                 target="_blank"
                                 rel="noopener noreferrer"
+                                aria-label="Xem giao dịch trên blockchain"
                                 className="text-primary hover:text-primary/80"
                               >
                                 <ExternalLink className="w-4 h-4" />
@@ -258,7 +263,8 @@ const Web3Rewards = () => {
           onOpenChange={setShowClaimModal}
           walletAddress={walletAddress}
           claimableBalance={claimableBalance}
-          minClaim={MIN_CLAIM_AMOUNT}
+          config={config}
+          claims={claimHistory}
           onClaim={claimToWallet}
         />
       )}

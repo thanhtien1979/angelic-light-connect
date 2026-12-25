@@ -10,64 +10,43 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
-import { Wallet, ArrowRight, CheckCircle2, Loader2, ExternalLink, AlertCircle, Coins } from "lucide-react";
+import { ArrowRight, CheckCircle2, Loader2, ExternalLink, AlertCircle, Coins, Clock, RotateCcw } from "lucide-react";
+import type { Web3Claim, Web3ClaimConfig } from "@/hooks/useWeb3Rewards";
 
 interface Web3ClaimModalProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   walletAddress: string;
   claimableBalance: number;
-  minClaim: number;
-  onClaim: (amount: number, network: string) => Promise<{
-    success: boolean;
-    tx_hash: string;
-    amount_claimed: number;
-    network: string;
-    new_balance: number;
-  } | null>;
+  config: Web3ClaimConfig;
+  /** Live list of the user's claims; the modal follows the one it started. */
+  claims: Web3Claim[];
+  onClaim: (amount: number) => Promise<Web3Claim | null>;
 }
-
-const NETWORKS = [
-  { id: "bsc", name: "BNB Chain (BSC)", symbol: "BNB", explorer: "https://bscscan.com/tx/" },
-  { id: "ethereum", name: "Ethereum", symbol: "ETH", explorer: "https://etherscan.io/tx/" },
-  { id: "polygon", name: "Polygon", symbol: "MATIC", explorer: "https://polygonscan.com/tx/" },
-];
 
 export function Web3ClaimModal({
   open,
   onOpenChange,
   walletAddress,
   claimableBalance,
-  minClaim,
+  config,
+  claims,
   onClaim,
 }: Web3ClaimModalProps) {
-  const [step, setStep] = useState<"input" | "confirm" | "success">("input");
+  const minClaim = config.min_amount;
+  const [step, setStep] = useState<"input" | "confirm" | "tracking">("input");
   const [amount, setAmount] = useState("");
-  const [network, setNetwork] = useState("bsc");
   const [countdown, setCountdown] = useState(3);
   const [isConfirming, setIsConfirming] = useState(false);
-  const [result, setResult] = useState<{
-    tx_hash: string;
-    amount_claimed: number;
-    network: string;
-    new_balance: number;
-  } | null>(null);
+  const [started, setStarted] = useState<Web3Claim | null>(null);
 
   // Reset on open
   useEffect(() => {
     if (open) {
       setStep("input");
       setAmount("");
-      setNetwork("bsc");
       setCountdown(3);
-      setResult(null);
+      setStarted(null);
     }
   }, [open]);
 
@@ -83,9 +62,12 @@ export function Web3ClaimModal({
     return () => clearInterval(timer);
   }, [step, countdown]);
 
-  const parsedAmount = parseInt(amount) || 0;
-  const isValidAmount = parsedAmount >= minClaim && parsedAmount <= claimableBalance;
-  const selectedNetwork = NETWORKS.find((n) => n.id === network);
+  const parsedAmount = /^\d+$/.test(amount.trim()) ? parseInt(amount, 10) : 0;
+  const maxClaim = Math.min(claimableBalance, config.max_amount);
+  const isValidAmount = parsedAmount >= minClaim && parsedAmount <= maxClaim;
+
+  // Always show the latest verified state of the claim this modal started.
+  const claim = started ? claims.find((c) => c.id === started.id) ?? started : null;
 
   const handleProceed = useCallback(() => {
     if (!isValidAmount) return;
@@ -94,20 +76,31 @@ export function Web3ClaimModal({
   }, [isValidAmount]);
 
   const handleConfirm = useCallback(async () => {
-    if (countdown > 0) return;
+    if (countdown > 0 || isConfirming) return;
     setIsConfirming(true);
-    const res = await onClaim(parsedAmount, network);
+    const res = await onClaim(parsedAmount);
     setIsConfirming(false);
 
-    if (res?.success) {
-      setResult(res);
-      setStep("success");
+    if (res) {
+      setStarted(res);
+      setStep("tracking");
     }
-  }, [countdown, onClaim, parsedAmount, network]);
+  }, [countdown, isConfirming, onClaim, parsedAmount]);
 
   const setMax = useCallback(() => {
-    setAmount(String(claimableBalance));
-  }, [claimableBalance]);
+    setAmount(String(maxClaim));
+  }, [maxClaim]);
+
+  const title =
+    step !== "tracking" || !claim
+      ? "Nhận CAMLY về ví"
+      : claim.status === "confirmed"
+        ? "Đã xác nhận trên blockchain"
+        : claim.status === "refunded"
+          ? "Giao dịch không thành công"
+          : claim.status === "needs_review"
+            ? "Giao dịch đang được kiểm tra"
+            : "Đang chờ blockchain xác nhận";
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -115,12 +108,12 @@ export function Web3ClaimModal({
         <DialogHeader>
           <DialogTitle className="font-serif text-xl flex items-center gap-2">
             <Coins className="w-5 h-5 text-primary" />
-            {step === "success" ? "Claim Thành Công!" : "Claim CAMLY to Wallet"}
+            {title}
           </DialogTitle>
           <DialogDescription>
-            {step === "input" && "Chuyển Camly Coin từ off-chain sang ví blockchain của bạn"}
-            {step === "confirm" && "Xác nhận giao dịch claim"}
-            {step === "success" && "Giao dịch đã được ghi nhận thành công"}
+            {step === "input" && "Chuyển Camly Coin từ số dư trong ứng dụng về ví blockchain của bạn"}
+            {step === "confirm" && "Kiểm tra kỹ trước khi gửi. Giao dịch blockchain không thể hoàn tác."}
+            {step === "tracking" && "Trạng thái được kiểm tra trực tiếp trên blockchain"}
           </DialogDescription>
         </DialogHeader>
 
@@ -134,20 +127,23 @@ export function Web3ClaimModal({
               exit={{ opacity: 0, y: -10 }}
               className="space-y-4 py-2"
             >
-              {/* Amount */}
               <div className="space-y-2">
-                <Label>Số lượng CAMLY</Label>
+                <Label htmlFor="claim-amount">Số lượng CAMLY</Label>
                 <div className="relative">
                   <Input
+                    id="claim-amount"
                     type="number"
+                    inputMode="numeric"
+                    step={1}
                     placeholder={`Tối thiểu ${minClaim}`}
                     value={amount}
                     onChange={(e) => setAmount(e.target.value)}
                     min={minClaim}
-                    max={claimableBalance}
+                    max={maxClaim}
                     className="pr-16"
                   />
                   <button
+                    type="button"
                     onClick={setMax}
                     className="absolute right-2 top-1/2 -translate-y-1/2 text-xs font-medium text-primary hover:text-primary/80 transition-colors px-2 py-1 rounded bg-primary/10"
                   >
@@ -159,46 +155,30 @@ export function Web3ClaimModal({
                 </p>
               </div>
 
-              {/* Network */}
-              <div className="space-y-2">
-                <Label>Mạng blockchain</Label>
-                <Select value={network} onValueChange={setNetwork}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {NETWORKS.map((n) => (
-                      <SelectItem key={n.id} value={n.id}>
-                        {n.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+              <div className="p-3 rounded-lg bg-muted/30 border border-border/30 space-y-2">
+                <div>
+                  <p className="text-xs text-muted-foreground">Mạng blockchain</p>
+                  <p className="text-sm font-medium text-foreground">{config.network_name}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-muted-foreground">Ví nhận</p>
+                  <p className="text-sm font-mono break-all text-foreground">{walletAddress}</p>
+                </div>
               </div>
 
-              {/* Wallet address */}
-              <div className="p-3 rounded-lg bg-muted/30 border border-border/30 space-y-1">
-                <p className="text-xs text-muted-foreground">Ví nhận</p>
-                <p className="text-sm font-mono break-all text-foreground">
-                  {walletAddress}
-                </p>
-              </div>
-
-              <Button
-                onClick={handleProceed}
-                disabled={!isValidAmount}
-                className="w-full"
-              >
+              <Button onClick={handleProceed} disabled={!isValidAmount} className="w-full">
                 Tiếp tục
                 <ArrowRight className="w-4 h-4 ml-1" />
               </Button>
 
-              {parsedAmount > 0 && !isValidAmount && (
+              {amount !== "" && !isValidAmount && (
                 <p className="text-xs text-destructive flex items-center gap-1">
                   <AlertCircle className="w-3 h-3" />
                   {parsedAmount < minClaim
-                    ? `Tối thiểu ${minClaim} CAMLY`
-                    : "Vượt quá số dư hiện có"}
+                    ? `Nhập số nguyên, tối thiểu ${minClaim} CAMLY`
+                    : parsedAmount > claimableBalance
+                      ? "Vượt quá số dư hiện có"
+                      : `Tối đa ${config.max_amount.toLocaleString("vi-VN")} CAMLY mỗi lần`}
                 </p>
               )}
             </motion.div>
@@ -220,7 +200,7 @@ export function Web3ClaimModal({
                 </div>
                 <div className="flex justify-between items-center">
                   <span className="text-sm text-muted-foreground">Mạng</span>
-                  <span className="text-sm font-medium">{selectedNetwork?.name}</span>
+                  <span className="text-sm font-medium">{config.network_name}</span>
                 </div>
                 <div className="flex justify-between items-start">
                   <span className="text-sm text-muted-foreground">Ví nhận</span>
@@ -245,67 +225,93 @@ export function Web3ClaimModal({
                   {isConfirming ? (
                     <>
                       <Loader2 className="w-4 h-4 animate-spin mr-1" />
-                      Đang xử lý...
+                      Đang gửi...
                     </>
                   ) : countdown > 0 ? (
                     `Xác nhận (${countdown}s)`
                   ) : (
-                    "Xác nhận Claim"
+                    "Gửi giao dịch"
                   )}
                 </Button>
               </div>
             </motion.div>
           )}
 
-          {/* Step 3: Success */}
-          {step === "success" && result && (
+          {/* Step 3: Tracking the real transaction */}
+          {step === "tracking" && claim && (
             <motion.div
-              key="success"
+              key="tracking"
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               className="space-y-4 py-2 text-center"
+              data-testid="claim-tracking"
+              data-status={claim.status}
             >
-              <motion.div
-                initial={{ scale: 0 }}
-                animate={{ scale: 1 }}
-                transition={{ type: "spring", stiffness: 200, damping: 15 }}
-                className="w-16 h-16 rounded-full bg-emerald-500/20 flex items-center justify-center mx-auto"
+              <div
+                className={`w-16 h-16 rounded-full flex items-center justify-center mx-auto ${
+                  claim.status === "confirmed"
+                    ? "bg-emerald-500/20"
+                    : claim.status === "refunded"
+                      ? "bg-destructive/15"
+                      : "bg-primary/15"
+                }`}
               >
-                <CheckCircle2 className="w-8 h-8 text-emerald-500" />
-              </motion.div>
+                {claim.status === "confirmed" && <CheckCircle2 className="w-8 h-8 text-emerald-500" />}
+                {claim.status === "refunded" && <RotateCcw className="w-8 h-8 text-destructive" />}
+                {claim.status === "needs_review" && <Clock className="w-8 h-8 text-primary" />}
+                {(claim.status === "submitted" || claim.status === "reserved") && (
+                  <Loader2 className="w-8 h-8 text-primary animate-spin" />
+                )}
+              </div>
 
               <div>
                 <p className="text-2xl font-bold text-foreground">
-                  {result.amount_claimed.toLocaleString("vi-VN")} CAMLY
+                  {claim.amount.toLocaleString("vi-VN")} CAMLY
                 </p>
-                <p className="text-sm text-muted-foreground mt-1">đã được claim thành công</p>
+                <p className="text-sm text-muted-foreground mt-1">
+                  {claim.status === "confirmed" && "đã được chuyển vào ví của bạn và blockchain đã xác nhận."}
+                  {claim.status === "refunded" && "không được chuyển. Số CAMLY này đã được hoàn lại vào số dư của bạn."}
+                  {claim.status === "needs_review" && "đang được kiểm tra thủ công. Số dư sẽ được xử lý sau khi kiểm tra xong."}
+                  {(claim.status === "submitted" || claim.status === "reserved") &&
+                    "đã được gửi lên blockchain. Giao dịch chỉ được tính là thành công khi blockchain xác nhận."}
+                </p>
               </div>
 
               <div className="p-3 rounded-lg bg-muted/30 border border-border/30 space-y-2 text-left">
-                <div className="flex justify-between text-xs">
-                  <span className="text-muted-foreground">TX Hash</span>
-                  <span className="font-mono">...{result.tx_hash.slice(-12)}</span>
-                </div>
+                {claim.tx_hash && (
+                  <div className="flex justify-between text-xs gap-3">
+                    <span className="text-muted-foreground">Mã giao dịch</span>
+                    <span className="font-mono">{claim.tx_hash.slice(0, 10)}...{claim.tx_hash.slice(-8)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between text-xs">
                   <span className="text-muted-foreground">Mạng</span>
-                  <span>{selectedNetwork?.name}</span>
+                  <span>{claim.network_name}</span>
                 </div>
-                <div className="flex justify-between text-xs">
-                  <span className="text-muted-foreground">Số dư mới</span>
-                  <span className="font-medium">{result.new_balance.toLocaleString("vi-VN")} CAMLY</span>
-                </div>
+                {claim.status === "submitted" && claim.required_confirmations && (
+                  <div className="flex justify-between text-xs">
+                    <span className="text-muted-foreground">Số xác nhận</span>
+                    <span>{Math.min(claim.confirmations ?? 0, claim.required_confirmations)}/{claim.required_confirmations}</span>
+                  </div>
+                )}
               </div>
 
-              {selectedNetwork && (
+              {claim.explorer_url && (
                 <a
-                  href={`${selectedNetwork.explorer}${result.tx_hash}`}
+                  href={claim.explorer_url}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1 text-sm text-primary hover:underline"
                 >
-                  Xem trên Explorer
+                  Xem giao dịch trên blockchain
                   <ExternalLink className="w-3 h-3" />
                 </a>
+              )}
+
+              {(claim.status === "submitted" || claim.status === "reserved") && (
+                <p className="text-xs text-muted-foreground">
+                  Bạn có thể đóng cửa sổ này. Trạng thái tiếp tục được cập nhật trong Lịch sử nhận thưởng.
+                </p>
               )}
 
               <Button onClick={() => onOpenChange(false)} className="w-full">
